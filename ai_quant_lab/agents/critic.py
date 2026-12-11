@@ -24,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from ai_quant_lab.config import settings
 from ai_quant_lab.agents.base import AgentMessage, call_claude, extract_first_json
 from ai_quant_lab.agents.hypothesis import StrategyHypothesis
 
@@ -134,7 +135,7 @@ class CriticAgent:
         temperature: float = 0.3,
         market_type: MarketType = "generic",
     ) -> None:
-        self.model = model
+        self.model = model or settings.critic_model
         self.temperature = temperature
         self.market_type = market_type
         self._system_prompt = build_system_prompt(market_type)
@@ -155,7 +156,7 @@ Argue against this hypothesis. Output JSON only."""
             messages=[AgentMessage(role="user", content=user_content)],
             model=self.model,
             temperature=self.temperature,
-            max_tokens=512,
+            max_tokens=4096,
         )
         payload = extract_first_json(response.text)
         verdict = str(payload.get("verdict", "kill")).lower()

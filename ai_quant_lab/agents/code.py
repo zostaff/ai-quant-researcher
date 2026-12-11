@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from ai_quant_lab.config import settings
 from ai_quant_lab.agents.base import AgentMessage, call_claude
 from ai_quant_lab.agents.hypothesis import StrategyHypothesis
 
@@ -86,7 +87,7 @@ class CodeAgent:
     ) -> None:
         if mode not in {"single", "cross_sectional"}:
             raise ValueError("mode must be 'single' or 'cross_sectional'")
-        self.model = model
+        self.model = model or settings.code_model
         self.temperature = temperature
         self.mode = mode
         self._system_prompt = (
@@ -107,7 +108,7 @@ Write the strategy function."""
             messages=[AgentMessage(role="user", content=user_content)],
             model=self.model,
             temperature=self.temperature,
-            max_tokens=1024,
+            max_tokens=4096,
         )
         return CodeArtifact(source=_extract_code(response.text))
 

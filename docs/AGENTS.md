@@ -4,6 +4,8 @@ Five Claude-powered agents power the research loop. Each lives in
 `ai_quant_lab/agents/`. They share a thin SDK wrapper (`base.py`) that handles
 retries, prompt caching, and JSON extraction.
 
+Claude 5 models use provider-managed sampling. Temperature values below apply to legacy models that accept them.
+
 ## HypothesisAgent (`agents/hypothesis.py`)
 
 **Role**: propose a new strategy given a market description and a memory of
@@ -89,5 +91,4 @@ control flow.
 ```
 
 Steps 1-4 cost three Claude calls per iteration when the critic passes, two
-when it kills. With prompt caching, a typical run of 50 iterations is under
-$2 of API usage.
+when it kills. Total cost depends on model choice, token usage and cache hits.

@@ -1,8 +1,8 @@
-# ai-quant-lab
+# AI Quant Researcher
 
 [![Python](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-111%20passing-brightgreen.svg)](tests/)
+[![CI](https://github.com/zostaff/ai-quant-researcher/actions/workflows/ci.yml/badge.svg)](https://github.com/zostaff/ai-quant-researcher/actions/workflows/ci.yml)
 [![Claude](https://img.shields.io/badge/Claude-Anthropic_SDK-7AD6F8.svg)](https://docs.anthropic.com)
 
 > AI-powered quant research engine. Claude generates strategies; the system validates and kills the bad ones.
@@ -12,19 +12,42 @@
 ## Quick start
 
 ```bash
-git clone https://github.com/yourname/ai-quant-lab
-cd ai-quant-lab
+git clone https://github.com/zostaff/ai-quant-researcher
+cd ai-quant-researcher
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-cp .env.example .env                     # fill in ANTHROPIC_API_KEY (optional for examples 1-5)
+cp .env.example .env                     # edit before running the live loop
+set -a; . ./.env; set +a                 # export the configuration in this shell
 python examples/05_deflated_sharpe_demo.py   # see the multiple-testing kill in action
 python -m ai_quant_lab.run --iterations 10 --target 2   # full research loop
 ```
 
-That's it. Examples 1-5 run without an API key on synthetic data. Examples
-6-8 need a key and exercise the Claude-powered loop.
+Examples 01–05 and 07–09 run offline. Example 06 and the research CLI use the Anthropic API.
 
 ---
+
+## Models and research feedback
+
+Claude Sonnet 5.5 proposes hypotheses and implements strategies. Claude Opus 5.5
+reviews the premise before any code is generated. A rejected trial stores the
+critic’s explanation or the execution error in SQLite. The next proposal sees
+a compact observation alongside the prior idea and, when available, its measured Sharpe.
+Opening an existing database adds the feedback field automatically.
+
+Before scoring a generated strategy, the loop reruns it on the first quarter,
+half and three quarters of the tape. If removing later prices changes any
+overlapping position beyond numerical tolerance, the candidate is recorded as
+`unstable_positions` and excluded from the backtest. The generator sees the
+first mismatch on its next iteration. These sampled checks catch many forms
+of lookahead and nondeterminism; passing them does not establish profitability.
+
+Set `AI_QUANT_LAB_MODEL` to run every role with a single model. Set
+`AI_QUANT_LAB_CRITIC_MODEL` or `AI_QUANT_LAB_CODE_MODEL` for role-specific overrides.
+An explicit agent constructor model takes precedence. Export these variables in the
+shell before starting Python. The loop reserves room for three agent calls before
+starting a trial; a critic rejection consumes two. Network retries are managed by the SDK.
+
+[Anthropic model catalog](https://platform.claude.com/docs/en/models/overview)
 
 ## Architecture
 

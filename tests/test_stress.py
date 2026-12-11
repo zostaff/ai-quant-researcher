@@ -32,7 +32,6 @@ from ai_quant_lab.backtest import (
 from ai_quant_lab.features.cross_sectional import (
     cross_sectional_momentum,
     rank_within_universe,
-    zscore_cross_section,
 )
 from ai_quant_lab.features.library import momentum
 from ai_quant_lab.orchestrator.gates import evaluate_gates

@@ -438,3 +438,30 @@ def test_full_run_produces_diverse_survivors(universe, tmp_path: Path):
             by_reason[a.rejection_reason] = by_reason.get(a.rejection_reason, 0) + 1
     assert by_reason.get("critic", 0) >= 1
     assert by_reason.get("sandbox_error", 0) >= 1
+
+
+def test_prefix_replay_rejects_future_data_and_remembers_why(universe, tmp_path):
+    class FuturePriceAgent:
+        def render(self, hypothesis):
+            return CodeArtifact(source="def strategy(p): return p.shift(-1) / p")
+
+    with ResearchMemory(tmp_path / "memory.db") as memory:
+        artifacts, survivors = run_research_loop(
+            universe, LoopConfig("equities", iterations=1), memory=memory,
+            hypothesis_agent=MockHypothesisAgent(), critic_agent=MockCriticAgent(),
+            code_agent=FuturePriceAgent(),
+        )
+        assert not survivors
+        assert artifacts[0].rejection_reason == "unstable_positions"
+    with ResearchMemory(tmp_path / "memory.db") as memory:
+        assert "changed when replayed" in memory.summarize_for_prompt()
+        assert "unscored" in memory.summarize_for_prompt()
+
+
+def test_calls_do_not_overrun_partial_iteration_budget(universe, tmp_path):
+    hypothesis, critic, code = MockHypothesisAgent(), MockCriticAgent(), MockCodeAgent()
+    with ResearchMemory(tmp_path / "memory.db") as memory:
+        run_research_loop(universe, LoopConfig("equities", iterations=3, max_llm_calls=4,
+                          target_survivors=3), memory=memory, hypothesis_agent=hypothesis,
+                          critic_agent=critic, code_agent=code)
+    assert hypothesis.call_count + critic.call_count + code.call_count == 3

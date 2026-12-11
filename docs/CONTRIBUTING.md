@@ -7,8 +7,8 @@ catch new leakage shapes, or sharpen the docs are welcome.
 ## Setup
 
 ```bash
-git clone https://github.com/yourname/ai-quant-lab
-cd ai-quant-lab
+git clone https://github.com/zostaff/ai-quant-researcher
+cd ai-quant-researcher
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 pytest

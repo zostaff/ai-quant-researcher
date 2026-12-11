@@ -85,7 +85,7 @@ Output JSON only."""
             messages=[AgentMessage(role="user", content=user_content)],
             model=self.model,
             temperature=self.temperature,
-            max_tokens=512,
+            max_tokens=4096,
         )
         payload = extract_first_json(response.text)
         return RiskAssessment(

@@ -9,7 +9,7 @@ description = "AI-powered quant research engine. Claude generates strategies; th
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "MIT"}
-authors = [{name = "ai-quant-lab contributors"}]
+authors = [{name = "zostaff"}]
 keywords = ["quant", "trading", "research", "claude", "anthropic", "backtest", "deflated-sharpe", "purged-cv"]
 classifiers = [
     "Programming Language :: Python :: 3.11",
@@ -41,8 +41,8 @@ figures = ["matplotlib>=3.8"]
 ai-quant-lab = "ai_quant_lab.run:main"
 
 [project.urls]
-Homepage = "https://github.com/yourname/ai-quant-lab"
-Issues = "https://github.com/yourname/ai-quant-lab/issues"
+Homepage = "https://github.com/zostaff/ai-quant-researcher"
+Issues = "https://github.com/zostaff/ai-quant-researcher/issues"
 
 [tool.setuptools.packages.find]
 include = ["ai_quant_lab*"]
@@ -55,3 +55,6 @@ filterwarnings = ["ignore::DeprecationWarning"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]

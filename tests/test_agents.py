@@ -79,3 +79,65 @@ def test_memory_summary_for_prompt_handles_empty(tmp_path: Path):
     db = tmp_path / "memory.db"
     with ResearchMemory(db) as memory:
         assert "no prior trials" in memory.summarize_for_prompt()
+
+
+def test_model_routing(monkeypatch):
+    from ai_quant_lab.config import Settings
+    from ai_quant_lab.agents import critic
+
+    monkeypatch.delenv("AI_QUANT_LAB_MODEL", raising=False)
+    monkeypatch.delenv("AI_QUANT_LAB_CRITIC_MODEL", raising=False)
+    assert Settings().critic_model == "claude-opus-5-5"
+    monkeypatch.setenv("AI_QUANT_LAB_MODEL", "custom-model")
+    assert Settings().critic_model is None
+    monkeypatch.setenv("AI_QUANT_LAB_CRITIC_MODEL", "custom-critic")
+    monkeypatch.setattr(critic, "settings", Settings())
+    assert critic.CriticAgent().model == "custom-critic"
+    assert critic.CriticAgent(model="explicit").model == "explicit"
+
+
+@pytest.mark.parametrize("model,legacy", [
+    ("claude-opus-5-5", False), ("claude-sonnet-5-5", False), ("claude-sonnet-4-6", True)
+])
+def test_messages_request_with_real_sdk(monkeypatch, model, legacy):
+    import json
+    import anthropic
+    try:
+        import httpx2 as httpx  # Anthropic SDK 2.x
+    except ImportError:
+        import httpx  # Anthropic SDK 0.x/1.x
+    from ai_quant_lab.agents import base
+
+    def reply(request):
+        body = json.loads(request.content)
+        assert body["model"] == model
+        assert ("temperature" in body) is legacy
+        assert body["max_tokens"] == 450
+        return httpx.Response(200, json={
+            "id": "test", "model": model, "type": "message", "role": "assistant",
+            "content": [{"type": "text", "text": "OK"}], "stop_reason": "end_turn",
+            "usage": {"input_tokens": 10, "output_tokens": 1},
+        })
+
+    sdk = anthropic.Anthropic
+    with httpx.Client(transport=httpx.MockTransport(reply)) as client:
+        monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: sdk(http_client=client, **kw))
+        monkeypatch.setattr(base.settings, "anthropic_api_key", "test")
+        result = base.call_claude("system", [base.AgentMessage("user", "check")],
+                                  model=model, max_tokens=450)
+    assert result.text == "OK"
+
+
+def test_feedback_migrates_existing_database(tmp_path):
+    import sqlite3
+    path = tmp_path / "existing.db"
+    with ResearchMemory(path) as memory:
+        memory.record(TrialRecord("old", "legacy", "original", "", {}, False))
+    with sqlite3.connect(path) as conn:
+        conn.execute("ALTER TABLE trials DROP COLUMN feedback")
+    with ResearchMemory(path) as memory:
+        assert memory.history()[0].feedback == ""
+        memory.record(TrialRecord("next", "test", "", "", {}, False,
+                                  rejection_reason="critic", feedback="No causal mechanism"))
+        assert "No causal mechanism" in memory.summarize_for_prompt()
+        assert memory.n_trials() == 2

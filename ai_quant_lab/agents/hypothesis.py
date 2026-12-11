@@ -94,13 +94,14 @@ Prior trials (most recent last):
 {prior_trials_summary}
 {avoid}
 
+Use prior observations to change the mechanism, timing, or risk controls when a previous idea failed.
 Propose ONE new strategy. Output JSON only, matching the schema."""
         response = call_claude(
             system=SYSTEM_PROMPT,
             messages=[AgentMessage(role="user", content=user_content)],
             model=self.model,
             temperature=self.temperature,
-            max_tokens=1024,
+            max_tokens=4096,
         )
         payload = extract_first_json(response.text)
         return _payload_to_hypothesis(payload)

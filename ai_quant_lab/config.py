@@ -24,8 +24,14 @@ class Settings(BaseModel):
         description="Optional. Examples 01-05 run without it.",
     )
     model: str = Field(
-        default_factory=lambda: _read_env("AI_QUANT_LAB_MODEL", "claude-sonnet-4-6"),
+        default_factory=lambda: _read_env("AI_QUANT_LAB_MODEL", "claude-sonnet-5-5"),
     )
+
+    critic_model: str | None = Field(
+        default_factory=lambda: os.getenv("AI_QUANT_LAB_CRITIC_MODEL")
+        or (None if os.getenv("AI_QUANT_LAB_MODEL") else "claude-opus-5-5")
+    )
+    code_model: str | None = Field(default_factory=lambda: os.getenv("AI_QUANT_LAB_CODE_MODEL"))
 
     max_llm_calls: int = Field(
         default_factory=lambda: int(_read_env("AI_QUANT_LAB_MAX_LLM_CALLS", "200")),

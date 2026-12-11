@@ -11,6 +11,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
+import numpy as np
 import pandas as pd
 
 from ai_quant_lab.agents import (
@@ -83,8 +84,8 @@ def run_research_loop(
         if len(survivors) >= config.target_survivors:
             log(f"[done] reached target_survivors={config.target_survivors}")
             break
-        if llm_calls >= config.max_llm_calls:
-            log(f"[done] max_llm_calls={config.max_llm_calls} reached")
+        if config.max_llm_calls - llm_calls < 3:
+            log(f"[done] insufficient budget for another full trial ({llm_calls}/{config.max_llm_calls} calls)")
             break
 
         artifact = _run_iteration(
@@ -108,6 +109,23 @@ def run_research_loop(
             accepted_returns = list(memory.accepted_returns())
 
     return artifacts, survivors
+
+
+class UnstablePositionsError(ValueError):
+    """Removing future prices changed an already-issued position."""
+
+
+def _check_prefixes(source: str, prices: pd.Series, positions: pd.Series) -> None:
+    # Compare complete overlapping histories at three cut points. A full-sample
+    # normalization can change early positions far from the cut itself.
+    for end in sorted({len(prices) * n // 4 for n in (1, 2, 3)} - {0}):
+        replay = run_strategy(source, prices.iloc[:end].copy()).positions
+        same = np.isclose(replay, positions.iloc[:end], rtol=1e-8, atol=1e-10)
+        if not same.all():
+            first = prices.index[np.flatnonzero(~same)[0]]
+            raise UnstablePositionsError(
+                f"Position at {first} changed when replayed with only {end} bars."
+            )
 
 
 def _run_iteration(
@@ -144,6 +162,7 @@ def _run_iteration(
                 metrics={},
                 accepted=False,
                 rejection_reason="critic",
+                feedback="; ".join(filter(None, [verdict.reasoning, *verdict.kill_reasons])),
                 n_trials_at_time=memory.n_trials(),
                 iteration=iteration,
             )
@@ -160,9 +179,11 @@ def _run_iteration(
 
     code = code_agent.render(hypothesis)
     try:
-        sandbox_result = run_strategy(code.source, price_data)
-    except SandboxError as exc:
-        log(f"[{iteration:03d}] sandbox error: {exc}")
+        sandbox_result = run_strategy(code.source, price_data.copy())
+        _check_prefixes(code.source, price_data, sandbox_result.positions)
+    except (SandboxError, UnstablePositionsError) as exc:
+        reason = "unstable_positions" if isinstance(exc, UnstablePositionsError) else "sandbox_error"
+        log(f"[{iteration:03d}] {reason}: {exc}")
         memory.record(
             TrialRecord(
                 hypothesis_id=hypothesis.hypothesis_id,
@@ -171,7 +192,8 @@ def _run_iteration(
                 code=code.source,
                 metrics={},
                 accepted=False,
-                rejection_reason="sandbox_error",
+                rejection_reason=reason,
+                feedback=str(exc),
                 n_trials_at_time=memory.n_trials(),
                 iteration=iteration,
             )
@@ -181,7 +203,7 @@ def _run_iteration(
             hypothesis_id=hypothesis.hypothesis_id,
             title=hypothesis.title,
             accepted=False,
-            rejection_reason="sandbox_error",
+            rejection_reason=reason,
             sharpe=0.0,
             gate_outcome=None,
         )

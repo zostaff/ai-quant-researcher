@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import re
-import time
 from dataclasses import dataclass
 from typing import Any, Sequence
 
@@ -87,13 +86,14 @@ def call_claude(
         max_tokens: Output budget.
         temperature: Sampling temperature. 0.4 is a good default for structured tasks.
         cache_system: Whether to apply ephemeral caching to the system block.
-        max_retries: Number of retries on transient API errors.
+        max_retries: Maximum attempts, including the first; the SDK retries transient errors.
 
     Returns:
         AgentResponse with the text, usage dict, and model id.
 
     Raises:
-        RuntimeError: if no API key is configured or all retries fail.
+        RuntimeError: if the API key is missing or the model exhausts its output budget.
+        anthropic.APIError: if the SDK cannot complete the request.
     """
     api_key = settings.require_api_key()
     try:
@@ -101,7 +101,9 @@ def call_claude(
     except ImportError as exc:
         raise ImportError("Install the SDK: pip install anthropic") from exc
 
-    client = Anthropic(api_key=api_key)
+    if max_retries < 1:
+        raise ValueError("max_retries must allow at least one attempt")
+    client = Anthropic(api_key=api_key, max_retries=max_retries - 1)
     use_model = model or settings.model
 
     system_blocks: list[dict[str, Any]]
@@ -112,37 +114,34 @@ def call_claude(
 
     api_messages = [{"role": m.role, "content": m.content} for m in messages]
 
-    delay = 1.0
-    last_error: Exception | None = None
-    for attempt in range(max_retries):
-        try:
-            response = client.messages.create(
-                model=use_model,
-                max_tokens=max_tokens,
-                temperature=temperature,
-                system=system_blocks,
-                messages=api_messages,
-            )
-            text = "".join(
-                block.text for block in response.content if getattr(block, "type", "") == "text"
-            )
-            usage = {
-                "input_tokens": response.usage.input_tokens,
-                "output_tokens": response.usage.output_tokens,
-                "cache_read_tokens": getattr(response.usage, "cache_read_input_tokens", 0) or 0,
-                "cache_creation_tokens": getattr(response.usage, "cache_creation_input_tokens", 0) or 0,
-            }
-            return AgentResponse(
-                text=text,
-                usage=usage,
-                model=response.model,
-                stop_reason=response.stop_reason,
-            )
-        except Exception as exc:  # noqa: BLE001 — broad catch is intentional; we retry below
-            last_error = exc
-            if attempt == max_retries - 1:
-                break
-            time.sleep(delay)
-            delay *= 2.0
-
-    raise RuntimeError(f"Claude call failed after {max_retries} attempts: {last_error}")
+    # New Claude families use provider-managed sampling. Legacy models retain
+    # their existing per-agent temperatures.
+    managed_sampling = use_model.startswith(
+        ("claude-sonnet-5", "claude-opus-5", "claude-haiku-5", "claude-fable-5",
+         "claude-opus-4-7", "claude-opus-4-8")
+    )
+    options = {} if managed_sampling else {"extra_body": {"temperature": temperature}}
+    response = client.messages.create(
+        model=use_model,
+        max_tokens=max_tokens,
+        system=system_blocks,
+        messages=api_messages,
+        **options,
+    )
+    if response.stop_reason == "max_tokens":
+        raise RuntimeError(f"{use_model} exhausted its output budget; response is incomplete")
+    text = "".join(
+        block.text for block in response.content if getattr(block, "type", "") == "text"
+    )
+    usage = {
+        "input_tokens": response.usage.input_tokens,
+        "output_tokens": response.usage.output_tokens,
+        "cache_read_tokens": getattr(response.usage, "cache_read_input_tokens", 0) or 0,
+        "cache_creation_tokens": getattr(response.usage, "cache_creation_input_tokens", 0) or 0,
+    }
+    return AgentResponse(
+        text=text,
+        usage=usage,
+        model=response.model,
+        stop_reason=response.stop_reason,
+    )

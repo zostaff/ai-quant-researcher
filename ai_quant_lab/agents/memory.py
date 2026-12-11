@@ -39,6 +39,7 @@ class TrialRecord:
     iteration: int = 0
     returns_json: str = ""
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    feedback: str = ""
 
 
 _SCHEMA = """
@@ -54,6 +55,7 @@ CREATE TABLE IF NOT EXISTS trials (
     n_trials_at_time INTEGER NOT NULL,
     iteration INTEGER NOT NULL,
     returns_json TEXT,
+    feedback TEXT,
     created_at TEXT NOT NULL
 );
 
@@ -84,9 +86,12 @@ class ResearchMemory:
 
         SQLite has no IF NOT EXISTS for ALTER TABLE; we check pragma_table_info.
         """
-        existing = {row["name"] for row in self._conn.execute("PRAGMA table_info(trials)")}
-        if "returns_json" not in existing:
-            self._conn.execute("ALTER TABLE trials ADD COLUMN returns_json TEXT")
+        with self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            existing = {row["name"] for row in self._conn.execute("PRAGMA table_info(trials)")}
+            for column in ("returns_json", "feedback"):
+                if column not in existing:
+                    self._conn.execute(f"ALTER TABLE trials ADD COLUMN {column} TEXT")
 
     def close(self) -> None:
         self._conn.close()
@@ -104,8 +109,8 @@ class ResearchMemory:
             INSERT INTO trials (
                 hypothesis_id, hypothesis_text, rationale, code,
                 metrics_json, accepted, rejection_reason,
-                n_trials_at_time, iteration, returns_json, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                n_trials_at_time, iteration, returns_json, created_at, feedback
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 trial.hypothesis_id,
@@ -119,6 +124,7 @@ class ResearchMemory:
                 trial.iteration,
                 trial.returns_json,
                 trial.created_at,
+                trial.feedback,
             ),
         )
         row_id = cursor.lastrowid
@@ -182,10 +188,13 @@ class ResearchMemory:
             return "(no prior trials)"
         lines = []
         for trial in recent:
-            sharpe = trial.metrics.get("sharpe_ratio", 0.0)
+            score = trial.metrics.get("sharpe_ratio")
+            performance = f"SR={score:+.2f}" if score is not None else "unscored"
+            feedback = " ".join(trial.feedback.split())[:240]
             verdict = "ACCEPT" if trial.accepted else f"REJECT ({trial.rejection_reason or 'unspecified'})"
             lines.append(
-                f"- {trial.hypothesis_id}: SR={sharpe:+.2f} → {verdict} | {trial.hypothesis_text[:80]}"
+                f"- {trial.hypothesis_id}: {performance} → {verdict} | {trial.hypothesis_text[:80]}"
+                + (f" | Observation: {feedback}" if feedback else "")
             )
         return "\n".join(lines)
 
@@ -204,6 +213,7 @@ class ResearchMemory:
             iteration=int(row["iteration"]),
             returns_json=(row["returns_json"] if "returns_json" in keys else "") or "",
             created_at=row["created_at"],
+            feedback=row["feedback"] or "",
         )
 
     def to_dicts(self) -> list[dict[str, Any]]:
